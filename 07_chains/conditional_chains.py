@@ -1,37 +1,53 @@
-import os, time, requests
+# from langchain_openai import ChatOpenAI
+# from langchain_anthropic import ChatAnthropic
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from dotenv import load_dotenv
+from langchain_core.prompts import PromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnableParallel, RunnableBranch, RunnableLambda
+from langchain_core.output_parsers import PydanticOutputParser
+from pydantic import BaseModel, Field
+from typing import Literal
 
 load_dotenv()
-key = os.getenv("NVIDIA_API_KEY")
-if not key:
-    raise SystemExit("NVIDIA_API_KEY not found in .env")
 
-base = "https://integrate.api.nvidia.com/v1"
-headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+model = ChatNVIDIA(model='nvidia/nemotron-3.5-super-vl-120b-a12b',temperature=0.5,
+    max_completion_tokens=2048)
 
-ids = [m["id"] for m in requests.get(f"{base}/models", headers=headers, timeout=30).json()["data"]]
-skip = ("embed", "rerank", "guard", "reward", "clip", "parse", "safety", "retriev", "topic-control", "gliner", "starcoder")
-ids = [i for i in ids if not any(s in i.lower() for s in skip)]
-print(f"Testing {len(ids)} models...\n")
+parser = StrOutputParser()
 
-working = []
-for model_id in ids:
-    try:
-        r = requests.post(
-            f"{base}/chat/completions",
-            headers=headers,
-            json={"model": model_id, "messages": [{"role": "user", "content": "Say hi"}], "max_tokens": 8},
-            timeout=25,
-        )
-        if r.status_code == 200:
-            print("WORKS :", model_id)
-            working.append(model_id)
-        else:
-            print(f"failed: {model_id} -> {r.status_code}")
-    except requests.exceptions.RequestException as e:
-        print(f"skipped: {model_id} -> {type(e).__name__}")
-    time.sleep(1.6)
+class Feedback(BaseModel):
 
-with open("working_models.txt", "w") as f:
-    f.write("\n".join(working))
-print("\nSaved", len(working), "working models to working_models.txt")
+    sentiment: Literal['positive', 'negative'] = Field(description='Give the sentiment of the feedback')
+
+parser2 = PydanticOutputParser(pydantic_object=Feedback)
+
+prompt1 = PromptTemplate(
+    template='Classify the sentiment of the following feedback text into postive or negative \n {feedback} \n {format_instruction}',
+    input_variables=['feedback'],
+    partial_variables={'format_instruction':parser2.get_format_instructions()}
+)
+
+classifier_chain = prompt1 | model | parser2
+
+prompt2 = PromptTemplate(
+    template='Write an appropriate response to this positive feedback \n {feedback}',
+    input_variables=['feedback']
+)
+
+prompt3 = PromptTemplate(
+    template='Write an appropriate response to this negative feedback \n {feedback}',
+    input_variables=['feedback']
+)
+
+branch_chain = RunnableBranch(
+    (lambda x:x.sentiment == 'positive', prompt2 | model | parser),
+    (lambda x:x.sentiment == 'negative', prompt3 | model | parser),
+    RunnableLambda(lambda x: "could not find sentiment")
+)
+
+chain = classifier_chain | branch_chain
+
+print(chain.invoke({'feedback': 'This is a beautiful phone'}))
+
+chain.get_graph().print_ascii()
