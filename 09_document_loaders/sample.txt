@@ -1,0 +1,29 @@
+Document Loaders in LangChain
+
+Document loaders are components in LangChain used to load data from various sources into a standardized format. Each loaded item becomes a Document object, which has two main parts: page_content and metadata.
+
+Why do we need document loaders?
+Data lives in many places: PDF files, text files, databases, web pages, and cloud storage such as S3. Every source has its own format. A document loader reads the source and converts it into one common format, so the rest of the pipeline (chunking, embeddings, retrieval, generation) can work the same way no matter where the data came from.
+
+Common document loaders
+1. TextLoader - loads plain .txt files.
+2. PyPDFLoader - loads PDF files, one Document per page.
+3. WebBaseLoader - loads content from web pages.
+4. CSVLoader - loads CSV files, one Document per row.
+
+About TextLoader
+TextLoader is the simplest loader. It reads the whole text file and returns a list containing a single Document. The page_content holds the full text of the file, and the metadata holds the source, which is the file path.
+
+Example metadata:
+{"source": "sample.txt"}
+
+What happens after loading?
+Once the data is loaded as Document objects, the next steps in a typical RAG pipeline are:
+- Split the documents into smaller chunks.
+- Convert the chunks into embeddings.
+- Store the embeddings in a vector database.
+- Retrieve the most relevant chunks for a user question.
+- Pass the retrieved chunks to an LLM to generate the final answer.
+
+Summary
+Document loaders are the first step of a RAG pipeline. They turn raw data from any source into Document objects that LangChain can process.
